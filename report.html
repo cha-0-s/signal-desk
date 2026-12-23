@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Your Signal Desk report · MadConnect</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef5f9;color:#023047;font:15px/1.55 Inter,system-ui,sans-serif}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 16px;background:#fff;border-bottom:1px solid #d3e8f2}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+button,.b{min-height:40px;padding:8px 16px;border-radius:10px;border:1px solid #d3e8f2;background:#fff;color:#023047;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+button.on{background:#023047;color:#fff;border-color:#023047}.p{background:#ffb703;border-color:#ffb703}
+.page{max-width:820px;margin:18px auto 60px;background:#fff;border-radius:16px;padding:28px;box-shadow:0 2px 12px rgba(2,48,71,.08)}
+.err{max-width:560px;margin:60px auto;background:#fff;border-radius:16px;padding:28px;text-align:center}
+@media (max-width:600px){.page{padding:16px;border-radius:0;margin:0}}
+@media print{.bar{display:none}body{background:#fff}.page{box-shadow:none;margin:0;padding:0;max-width:none}}
+</style>
+</head>
+<body>
+<div class="bar"><b>Signal Desk · your report</b><div class="tabs" id="tabs" role="tablist" aria-label="Report view"></div><div><button class="p" onclick="window.print()">Save as PDF</button> <a class="b" href="./">Play again</a></div></div>
+<main id="out"><div class="err">Loading your report…</div></main>
+<script>
+/* Signal Desk: the personal end-of-game report.
+   renderReport(D, opts) turns the compact profile from SD.profile(s) into a self-contained HTML report.
+   opts.role: 'exec' | 'marketing' | 'tech' | 'agency'. The same file runs inside the game and on report.html. */
+(function (root) {
+  const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const PL = { meta: 'Meta', gads: 'Google Ads', tiktok: 'TikTok', ttd: 'The Trade Desk', snap: 'Snapchat', pin: 'Pinterest', roku: 'Roku', oai: 'OpenAI Ads', rmn: 'Shopline Media' };
+  const TY = { act: 'Audiences', sup: 'Suppression', conv: 'Offline conversions', rep: 'Reporting' };
+  const PA = { inh: 'In-house scripts', cop: 'Copy-out platform', icl: 'MadConnect' };
+  const SCH = { m: 'Monthly', d: 'Daily', h: 'Hourly' };
+  const DATA_N = { match: 'Email and phone matching', consent: 'Consent table', marker: 'Change-tracking column', value: 'Order values', store: 'Store sales', ltv: 'Customer lifetime value' };
+  const C = { navy: '#023047', blue: '#219ebc', ice: '#8ecae6', amber: '#ffb703', orange: '#fb8500', grey: '#9aaeb9', line: '#d3e8f2', green: '#16855a', red: '#d62839', mute: '#5b7280' };
+  // Median profile of the strongest 10% of simulated games (tools/report_sim.js, 560 games).
+  const BENCH = { speed: 100, scale: 100, measure: 70, privacy: 97, ops: 85, focus: 92, growth: 85 };
+
+  const pct = (x, d = 1) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(d)}%`;
+  const usd = x => { const a = Math.abs(x), s = x < 0 ? '−' : ''; return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(1)}M` : a >= 1e3 ? `${s}$${Math.round(a / 1e3)}K` : `${s}$${Math.round(a)}`; };
+  const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const grade = x => x >= 80 ? 'A' : x >= 65 ? 'B' : x >= 50 ? 'C' : 'D';
+  const plist = a => { const n = [...new Set(a)].map(p => PL[p] || p); return n.length <= 2 ? n.join(' and ') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]; };
+  const lines2 = t => { const w = t.split(' '); if (w.length < 3) return [t]; const k = Math.ceil(w.length / 2); return [w.slice(0, k).join(' '), w.slice(k).join(' ')]; };
+  const num = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+  function links(role) {
+    const u = (path, c) => `${path}${path.includes('?') ? '&' : '?'}utm_source=signal-desk&utm_medium=report&utm_campaign=game-2027&utm_content=${role}-${c}`;
+    return {
+      demo: u('https://www.madconnect.ai/book-a-demo', 'demo'),
+      free: u('https://app.madconnect.io/signup', 'free'),
+      ps: u('https://www.madconnect.ai/professional-services', 'proserve'),
+      docs: u('https://madconnect.gitbook.io/madconnect-documents/', 'docs'),
+    };
+  }
+
+  /* ---------------- reading the game ---------------- */
+  function facts(D) {
+    const used = Object.values(D.hb).reduce((a, x) => a + x, 0) || 1;
+    const share = k => (D.hb[k] || 0) / used;
+    const capT = (D.plumbH + D.valueH + D.spare) || 1;
+    const plumb = D.plumbH / capT, value = D.valueH / capT, spareShare = D.spare / capT;
+    const main = Object.entries(D.paths || {}).sort((a, b) => b[1] - a[1])[0];
+    const mainPath = main ? main[0] : null;
+    const allMC = mainPath === 'icl' && !(D.paths.inh || D.paths.cop);
+    const mixed = Object.keys(D.paths || {}).length > 1;
+    const ahead = D.up >= D.rival;
+    const failing = D.pipes.filter(p => p[5] === 'failing' || p[5] === 'silent').length;
+    const throttled = D.pipes.filter(p => p[5] === 'throttled').length;
+    const saveH = D.saveMo, saveUsd = saveH * D.hourValue;
+    const mcPays = saveUsd >= D.feeMo;
+    return { used, share, plumb, value, spareShare, mainPath, allMC, mixed, ahead, failing, throttled, saveH, saveUsd, mcPays };
+  }
+
+  // One archetype per player, from their strongest dimension and how they built.
+  function archetype(D, F) {
+    const d = D.dims, top = Object.entries(d).sort((a, b) => b[1] - a[1]);
+    const avg = Object.values(d).reduce((a, x) => a + x, 0) / 7;
+    const strongN = Object.values(d).filter(v => v >= 60).length;
+    if (top[0][1] < 55 || (D.up < .02 && D.npipes <= 3)) return { n: 'The Pathfinder', d: 'You tested the ground before committing. The year showed clearly where to commit next.' };
+    if (strongN >= 5) return { n: 'The Orchestrator', d: 'You ran the year like a portfolio: broad activation, measured returns and few surprises.' };
+    if (F.mainPath === 'inh' && D.npipes >= 6) return { n: 'The Builder', d: 'You trusted your own engineers and built most of the plumbing yourself.' };
+    if (d.speed >= 85 && d.ops < 50) return { n: 'The Sprinter', d: 'You got to value fast and moved on quickly, sometimes faster than your safeguards.' };
+    const k = top[0][0];
+    return ({
+      speed: { n: 'The Sprinter', d: 'Your instinct is to get something live early and learn from it.' },
+      scale: { n: 'The Expander', d: 'You pushed customer data to as many channels as you could reach.' },
+      measure: { n: 'The Analyst', d: 'You wanted proof before you moved money, and you built the measurement to get it.' },
+      privacy: { n: 'The Guardian', d: 'You protected customer data first and grew within those limits.' },
+      ops: { n: 'The Operator', d: 'You kept the machine running: monitored, maintained and rarely surprised.' },
+      focus: { n: 'The Strategist', d: 'You kept plumbing to a minimum and spent your team on work that lifts every channel.' },
+      growth: { n: 'The Grower', d: 'You chased revenue and your CMO noticed.' },
+    })[k];
+  }
+
+  const DIM = {
+    speed: { n: 'Speed to first value',
+      good: (D) => `By the end of March you had ${num(D.live3, 'pipeline')} live${D.acts[0] ? ' and met the first-quarter goals' : ''}.`,
+      bad: (D) => D.firstLive > 12 ? 'No pipeline went live during the year.' : D.live3 ? `Only ${num(D.live3, 'pipeline')} ${D.live3 === 1 ? 'was' : 'were'} live by the end of March${D.acts[0] ? '' : ', and the first-quarter goals were missed'}.` : `Nothing was live until ${MON[D.firstLive - 1]}, so the first months produced no return.`,
+      fix: 'Pick one high-value use case, such as suppression or offline conversions on your largest platform, and get it live in the first 30 days before you broaden.',
+      act: 'Get one use case live in the first month', svc: 'free' },
+    scale: { n: 'Activation breadth',
+      good: (D) => `Audiences ran on ${num(D.plats.act, 'platform')}${D.segs ? ` with ${num(D.segs, 'extra segment')}` : ''}${D.early ? `, and you were early on ${num(D.early, 'new channel')}` : ''}.`,
+      bad: (D) => D.plats.act ? `Audiences ran on only ${num(D.plats.act, 'platform')}, so most of the media budget ran without your first-party data.` : D.actBuilt ? 'Your audience pipelines were not running at year end, so the peak season ran without your first-party data.' : 'No audiences reached a platform, so the media budget ran without your first-party data.',
+      fix: 'Define audiences once in the warehouse and send them to every platform from one place, instead of rebuilding them per platform.',
+      act: 'Activate audiences from one place', svc: 'free' },
+    measure: { n: 'Measurement discipline',
+      good: (D) => `Reporting covered ${Math.round(D.cov * 100)}% of spend${D.blind ? '' : ', and you never moved budget on a platform\'s self-reported numbers'}.`,
+      bad: (D) => `${D.cov === 0 ? 'No platform reported its spend and conversions into your warehouse. ' : D.cov < .5 ? `Reporting covered only ${Math.round(D.cov * 100)}% of spend. ` : ''}${D.blind ? `You moved budget ${num(D.blind, 'time')} on a platform's self-reported return, which platforms overstate by 15 to 70%.` : 'Most of the budget was judged on figures the platforms report about themselves.'}`,
+      fix: 'Bring each platform\'s spend and conversions into your warehouse before you reallocate budget, and agree one return-on-ad-spend definition with Finance.',
+      act: 'Measure before you reallocate budget', svc: 'Data Readiness' },
+    privacy: { n: 'Data governance',
+      good: (D) => `Your privacy officer ended the year at ${D.sc.dpo}${D.plats.act && D.plats.sup >= D.plats.act ? ', with suppression wherever you activated audiences' : D.plats.act ? '' : ', with no customer data sent outside your controls'}.`,
+      bad: (D) => [D.sc.dpo < 60 ? `Your privacy officer ended the year at ${D.sc.dpo} out of 100.` : '', D.csv === 'email' ? 'A customer file sent by email resurfaced months later.' : '', D.cop ? 'A copy-out vendor held a full copy of your customer table.' : '', D.plats.sup < D.plats.act ? 'Some platforms received audiences without suppression.' : '', D.agent === 'keys' ? 'An AI agent ran with raw platform keys and no audit log.' : ''].filter(Boolean).join(' ') || 'Privacy controls lagged behind activation for part of the year.',
+      fix: 'Keep customer data in your own cloud, send hashed identifiers only, and apply suppression on every platform where you activate.',
+      act: 'Keep customer data in your own cloud', svc: 'Data & AI Governance' },
+    ops: { n: 'Operational resilience',
+      good: (D) => `${D.alerts === 'all' ? 'Alerts covered every way you built pipelines' : 'You kept pipelines running'}${D.breaks ? `; ${num(D.breaks, 'failure')} ${D.breaks === 1 ? 'was' : 'were'} fixed in ${D.lag <= 1 ? 'the month it happened' : `about ${D.lag} months`}` : ' with no failures'}.`,
+      bad: (D) => [D.silent ? `${num(D.silent, 'pipeline')} failed silently and reported Success.` : '', D.alerts !== 'all' ? 'Not every pipeline had failure alerts.' : '', D.thr ? `${num(D.thr, 'customer-data pipeline')} still sent full reloads when the platforms began throttling them.` : '', D.lag > 1 ? `Failures took about ${D.lag} months to fix.` : ''].filter(Boolean).join(' ') || 'Failures cost you more months than they needed to.',
+      fix: 'Alert on failed rows, not only failed runs, and move customer-data pipelines to incremental loads before platforms force it.',
+      act: 'Catch failures the day they happen', svc: 'Technology Enablement' },
+    focus: { n: 'Focus on value work',
+      good: (D, F) => `${Math.round(F.value * 100)}% of your team's capacity went on data projects and growth work${D.data.length ? `, including ${D.data.slice(0, 2).map(k => DATA_N[k] || k).join(' and ')}` : ''}.`,
+      bad: (D, F) => `Of your team's capacity, ${Math.round(F.plumb * 100)}% went on building and maintaining pipelines and ${Math.round(F.value * 100)}% on data projects and growth work${F.spareShare > .1 ? `; ${Math.round(F.spareShare * 100)}% went unused` : ''}.`,
+      fix: (D, F) => F.spareShare > .4 ? 'Use the capacity you have. Unspent hours are lost each month, so commit them early: first the pipelines that carry revenue, then identity matching, consent and order values, which improve results on every platform at once.' : 'Treat pipeline plumbing as a cost to minimise. Spend engineering time on identity matching, consent and order values, which improve results on every platform at once.',
+      act: (D, F) => F.spareShare > .4 ? 'Put idle engineering time to work' : 'Shift engineering time from plumbing to data', svc: 'Data Readiness' },
+    growth: { n: 'Commercial impact',
+      good: (D) => `Revenue ended ${pct(D.up)} against doing nothing, worth ${usd(D.gain)} over the year.`,
+      bad: (D) => `Your CMO ended the year at ${D.sc.cmo} out of 100${D.cmoWhy && D.cmoWhy.length ? `. Biggest setback: ${D.cmoWhy[0].replace(/\.$/, '')}` : ''}${D.up < D.rival ? `. Revenue finished behind Nordby Living (${pct(D.up)} against ${pct(D.rival)})` : ''}.`,
+      fix: 'Run suppression hourly all year and audiences hourly in the peak season, and keep promises to the CMO on dates you can deliver.',
+      act: 'Put refresh speed where revenue is', svc: 'free' },
+  };
+
+  function rank(D) {
+    const e = Object.entries(D.dims).sort((a, b) => b[1] - a[1]);
+    const strong = e.filter(([, v]) => v >= 60).slice(0, 3);
+    const weak = e.slice().reverse().filter(([, v]) => v < 60).slice(0, 3);
+    if (!strong.length) strong.push(e[0]);
+    if (!weak.length) weak.push(e[e.length - 1]);
+    if (D.dims.privacy < 40 && !weak.some(([k]) => k === 'privacy')) { weak.splice(Math.min(weak.length, 2), 1, ['privacy', D.dims.privacy]); }
+    return { strong, weak };
+  }
+
+  /* ---------------- make or buy ---------------- */
+  function makeOrBuy(D, F) {
+    const rows = ['act', 'sup', 'conv', 'rep'].filter(k => D.mob[k]).map(k => ({ k, ...D.mob[k] }));
+    const infra = [], inhouse = [];
+    const n = D.npipes, np = D.nplats;
+    // Where infrastructure pays off, judged on this player's own year
+    if (np >= 3) infra.push(`<b>Many destinations.</b> You sent data to ${num(np, 'platform')}. Each in-house pipeline is a separate build and a separate thing to maintain; a connectivity layer reuses one connection per platform.`);
+    if (D.mob.sup || D.mob.act) infra.push('<b>Customer data with privacy obligations.</b> Audiences and suppression carry personal data. Hashing, consent checks and an audit trail are easier to guarantee in one governed layer than in many scripts.');
+    if (D.pipes.some(p => p[3] === 'h') || D.thr) infra.push('<b>Frequent refresh and changing platform rules.</b> Hourly runs, incremental loads and API changes are where scripts break most often.');
+    if (D.breaks >= 2) infra.push(`<b>Frequent breakages.</b> You had ${num(D.breaks, 'pipeline failure')} this year. Maintained connectors absorb platform API changes for you.`);
+    if (!infra.length) infra.push('<b>Growth beyond one or two platforms.</b> The case for infrastructure grows with every destination you add and every refresh you speed up.');
+    // Where in-house is efficient
+    inhouse.push('<b>One or two stable destinations.</b> A single reporting feed from one platform API, refreshed daily or less, is cheap to script and rarely breaks.');
+    inhouse.push('<b>One-off and exploratory work.</b> Ad hoc exports, tests and analyses do not need production plumbing.');
+    inhouse.push('<b>Work that is yours whatever the tool.</b> Identity matching, consent records, order values and store sales live in your warehouse, and no connector does them for you. This is where in-house engineering creates the most value.');
+    if (D.mob.rep && D.mob.rep.n <= 2) inhouse.push(`<b>Your reporting feeds.</b> With ${num(D.mob.rep.n, 'reporting pipeline')}, scripts are a reasonable choice if your team already runs a scheduler.`);
+    const fee = usd(D.feeMo), hv = D.hourValue;
+    let verdict;
+    if (n === 0) verdict = 'You built no pipelines, so there is nothing to compare.';
+    else if (F.mainPath === 'cop') verdict = `Your copy-out platform cost ${usd(D.copFee)} a month in the game. MadConnect would have cost ${fee}, ${D.mineMo >= 3 ? `with about ${D.mineMo} fewer engineering hours a month,` : 'with similar engineering time,'} and without a vendor holding a copy of your customer table. Against building the same ${num(n, 'pipeline')} in-house, a connectivity layer saves about ${F.saveH} hours a month, worth about ${usd(F.saveUsd)} at $${hv} an hour.`;
+    else if (F.mcPays) verdict = `${F.mainPath === 'inh' ? 'Your scripts' : 'Building your pipelines in-house'} would take about <b>${F.saveH} more engineering hours a month</b> than a connectivity layer for the same ${num(n, 'pipeline')}. At an assumed $${hv} an hour that is about <b>${usd(F.saveUsd)} a month</b>, against a ${fee} monthly fee in the game. At your scale, infrastructure pays for itself before counting fewer failures and faster launches.`;
+    else verdict = `For your ${num(n, 'pipeline')}, a connectivity layer saves about ${F.saveH} engineering hours a month, worth about ${usd(F.saveUsd)} at $${hv} an hour, which is less than the ${fee} monthly fee in the game. At this scale in-house scripts are defensible on cost alone. The balance shifts as you add platforms, refresh more often or count the cost of failures.`;
+    return { rows, infra, inhouse, verdict };
+  }
+
+  const fixOf = (k, D, F) => typeof DIM[k].fix === 'function' ? DIM[k].fix(D, F) : DIM[k].fix;
+  /* ---------------- recommendations ---------------- */
+  function recommendations(D, F, R, L, max) {
+    const out = [];
+    const add = (t, d, link) => { if (!out.some(o => o.t === t)) out.push({ t, d, link }); };
+    R.weak.forEach(([k]) => {
+      const X = DIM[k];
+      const link = X.svc === 'free' ? { u: L.free, l: 'Try MadConnect free' } : { u: L.ps, l: `MadConnect ${X.svc}` };
+      add(typeof X.act === 'function' ? X.act(D, F) : X.act, fixOf(k, D, F), link);
+    });
+    if (F.mainPath === 'inh' && D.npipes >= 4) add('Move multi-platform pipelines off scripts', `Keep in-house scripts where they are cheap, and move the pipelines that feed ${num(D.nplats, 'platform')} onto one connectivity layer. In the replay of your year on MadConnect, the same decisions used ${D.replay && D.replay.as === 'icl' ? `${D.replay.hrs} hours of plumbing instead of ${D.replay.mine}` : 'far fewer engineering hours'}.`, { u: L.ps, l: 'Cloud & Data Migration' });
+    if (D.cop) add('Review where copies of customer data sit', 'List every vendor that holds a copy of your customer table. Each one adds to your audit scope, and a change of ownership can change its terms.', { u: L.ps, l: 'Data & AI Governance' });
+    if (!D.data.includes('match')) add('Invest in identity matching first', 'Email and phone matching lifts match rates on every platform. It is the single data project with the widest payoff.', { u: L.ps, l: 'MadConnect Data Readiness' });
+    if (D.agent) add('Govern AI agents before you scale them', 'Give agents scoped, logged access through a governed layer rather than raw platform keys.', { u: L.ps, l: 'Agentic AI Solutions' });
+    if (F.allMC && R.weak.length <= 1) add('Turn saved hours into data projects', 'Your plumbing is lean. The next gains come from the data itself: matching, consent, order values and lifetime value.', { u: L.ps, l: 'MadConnect Data Readiness' });
+    return out.slice(0, max);
+  }
+
+  /* ---------------- charts ---------------- */
+  function lineChart(D, w = 560, h = 200) {
+    const m = D.mon.map(x => x[0] * 100), r = D.mon.map(x => x[1] * 100);
+    const all = m.concat(r, [0]), lo = Math.min(...all), hi = Math.max(...all, 1);
+    const pad = { l: 40, r: 12, t: 14, b: 26 }, W = w - pad.l - pad.r, H = h - pad.t - pad.b;
+    const X = i => pad.l + (m.length < 2 ? 0 : i * W / 11), Y = v => pad.t + H - (v - lo) / (hi - lo || 1) * H;
+    const path = a => a.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('');
+    const ticks = [lo, (lo + hi) / 2, hi].map(v => `<line x1="${pad.l}" x2="${w - pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${C.line}"/><text x="${pad.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="10" fill="${C.mute}">${v.toFixed(0)}%</text>`).join('');
+    const months = m.map((_, i) => i % 2 === 0 ? `<text x="${X(i)}" y="${h - 8}" text-anchor="middle" font-size="10" fill="${C.mute}">${MON[i].slice(0, 3)}</text>` : '').join('');
+    return `<svg viewBox="0 0 ${w} ${h}" class="ch" role="img" aria-label="Monthly revenue uplift against doing nothing, you versus Nordby Living">${ticks}${months}
+      <path d="${path(r)}" fill="none" stroke="${C.grey}" stroke-width="2" stroke-dasharray="5 4"/>
+      <path d="${path(m)}" fill="none" stroke="${C.orange}" stroke-width="3"/>
+      <circle cx="${X(m.length - 1)}" cy="${Y(m[m.length - 1])}" r="4" fill="${C.orange}"/></svg>
+      <div class="lg"><span><i style="background:${C.orange}"></i>You</span><span><i class="dash"></i>Nordby Living (rival)</span></div>`;
+  }
+
+  function radar(D, size = 300) {
+    const keys = Object.keys(DIM), n = keys.length, cx = size / 2, cy = size / 2 + 4, R = size / 2 - 62;
+    const pt = (i, v) => { const a = -Math.PI / 2 + i * 2 * Math.PI / n; return [cx + Math.cos(a) * R * v / 100, cy + Math.sin(a) * R * v / 100]; };
+    const poly = vals => vals.map((v, i) => pt(i, v).map(x => x.toFixed(1)).join(',')).join(' ');
+    const rings = [25, 50, 75, 100].map(v => `<polygon points="${poly(keys.map(() => v))}" fill="none" stroke="${C.line}"/>`).join('');
+    const spokes = keys.map((k, i) => { const [x, y] = pt(i, 100), [lx, ly] = pt(i, 128); return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="${C.line}"/><text x="${lx}" y="${ly - 4}" text-anchor="middle" font-size="10.5" fill="${C.navy}">${lines2(DIM[k].n).map((w, j) => `<tspan x="${lx}" dy="${j ? 12 : 0}">${w}</tspan>`).join('')}</text>`; }).join('');
+    return `<svg viewBox="0 0 ${size} ${size + 10}" class="ch rad" role="img" aria-label="Your profile across seven dimensions against top players">${rings}${spokes}
+      <polygon points="${poly(keys.map(k => BENCH[k]))}" fill="none" stroke="${C.grey}" stroke-width="1.5" stroke-dasharray="4 3"/>
+      <polygon points="${poly(keys.map(k => Math.max(4, D.dims[k])))}" fill="${C.amber}" fill-opacity=".35" stroke="${C.orange}" stroke-width="2"/></svg>
+      <div class="lg"><span><i style="background:${C.amber}"></i>You</span><span><i class="dash"></i>Top players</span></div>`;
+  }
+
+  function donut(D, F, size = 190) {
+    const parts = [['Building pipelines', D.hb.build || 0, C.navy], ['Upkeep', D.hb.upkeep || 0, C.blue], ['Fixing failures', D.hb.fix || 0, C.red], ['Set-up and tuning', (D.hb.setup || 0) + (D.hb.tune || 0), C.ice], ['Data projects and growth', D.valueH, C.amber], ['Unused', D.spare, '#e8eef2']].filter(p => p[1] > 0);
+    const tot = parts.reduce((a, p) => a + p[1], 0) || 1, r = size / 2 - 14, cx = size / 2, cy = size / 2;
+    let a0 = -Math.PI / 2, arcs = '';
+    parts.forEach(([, v, c]) => { const a1 = a0 + v / tot * Math.PI * 2, big = a1 - a0 > Math.PI ? 1 : 0;
+      arcs += `<path d="M${cx + r * Math.cos(a0)},${cy + r * Math.sin(a0)} A${r},${r} 0 ${big} 1 ${cx + r * Math.cos(a1 - .0001)},${cy + r * Math.sin(a1 - .0001)}" fill="none" stroke="${c}" stroke-width="22"/>`; a0 = a1; });
+    return `<div class="dn"><svg viewBox="0 0 ${size} ${size}" class="ch" role="img" aria-label="How your team's hours were spent">${arcs}<text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="22" font-weight="700" fill="${C.navy}">${Math.round(tot)}</text><text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="10" fill="${C.mute}">team hours</text></svg>
+      <ul class="dl">${parts.map(([n, v, c]) => `<li><i style="background:${c}"></i>${n}<b>${Math.round(v / tot * 100)}%</b></li>`).join('')}</ul></div>`;
+  }
+
+  function mobBars(M, w = 560) {
+    if (!M.rows.length) return '';
+    const max = Math.max(...M.rows.map(r => r.inh)), rowH = 46, h = M.rows.length * rowH + 10, L = 150, W = w - L - 130;
+    return `<svg viewBox="0 0 ${w} ${h}" class="ch" role="img" aria-label="Engineering hours per kind of pipeline, in-house scripts against a connectivity layer">${M.rows.map((r, i) => { const y = 6 + i * rowH;
+      return `<text x="0" y="${y + 13}" font-size="11" font-weight="600" fill="${C.navy}">${TY[r.k]}</text><text x="0" y="${y + 27}" font-size="10" fill="${C.mute}">${num(r.n, 'pipeline')}</text>
+        <rect x="${L}" y="${y}" width="${Math.max(2, r.inh / max * W)}" height="14" rx="3" fill="${C.grey}"/><text x="${L + r.inh / max * W + 6}" y="${y + 11}" font-size="10" fill="${C.mute}">${r.inh} h in-house</text>
+        <rect x="${L}" y="${y + 18}" width="${Math.max(2, r.icl / max * W)}" height="14" rx="3" fill="${C.orange}"/><text x="${L + r.icl / max * W + 6}" y="${y + 29}" font-size="10" fill="${C.navy}">${r.icl} h on MadConnect</text>`; }).join('')}</svg>
+      <p class="note">Hours to build and maintain each pipeline from the month it was built until December, using the game's figures. In-house: about 25 to 55 hours to build, then 5 hours a month. MadConnect: about 16 hours to build, then 1 hour a month.</p>`;
+  }
+
+  function boardBars(D) {
+    const row = (n, r, v) => `<div class="bb"><span>${n}<small>${r}</small></span><div class="bt"><i style="width:${v}%;background:${v >= 65 ? C.green : v >= 50 ? C.amber : C.red}"></i></div><b>${grade(v)} · ${v}</b></div>`;
+    return `<div class="board">${row('Maya', 'CMO · growth', D.sc.cmo)}${row('Tomas', 'CFO · proof of return', D.sc.cfo)}${row('Irene', 'DPO · privacy', D.sc.dpo)}</div>`;
+  }
+
+  function stack(D) {
+    const plats = [...new Set(D.pipes.map(p => p[0]))];
+    const paths = Object.keys(D.paths || {});
+    if (!plats.length) return '';
+    const h = Math.max(150, plats.length * 24 + 30), w = 560;
+    const py = i => 20 + i * ((h - 40) / Math.max(1, plats.length - 1 || 1));
+    const ky = i => h / 2 + (i - (paths.length - 1) / 2) * 42;
+    const pc = { inh: C.blue, cop: '#8a6d3b', icl: C.navy };
+    let s = `<svg viewBox="0 0 ${w} ${h}" class="ch" role="img" aria-label="Your final data stack"><rect x="6" y="${h / 2 - 26}" width="118" height="52" rx="10" fill="#eef6fa" stroke="${C.line}"/><text x="65" y="${h / 2 - 3}" text-anchor="middle" font-size="12" font-weight="700" fill="${C.navy}">Snowflake</text><text x="65" y="${h / 2 + 13}" text-anchor="middle" font-size="10" fill="${C.mute}">customers, orders</text>`;
+    paths.forEach((k, i) => { const y = ky(i); s += `<path d="M124,${h / 2} C170,${h / 2} 170,${y} 210,${y}" fill="none" stroke="${C.line}" stroke-width="2"/><rect x="210" y="${y - 16}" width="140" height="32" rx="16" fill="${k === 'icl' ? C.navy : '#fff'}" stroke="${pc[k]}" stroke-width="1.5"/><text x="280" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="600" fill="${k === 'icl' ? '#fff' : C.navy}">${PA[k]} · ${D.paths[k]}</text>`; });
+    plats.forEach((p, i) => { const y = py(i), via = [...new Set(D.pipes.filter(x => x[0] === p).map(x => x[2]))];
+      via.forEach(k => { const yy = ky(paths.indexOf(k)); s += `<path d="M350,${yy} C400,${yy} 400,${y} 440,${y}" fill="none" stroke="${pc[k]}" stroke-opacity=".45" stroke-width="1.5"/>`; });
+      const bad = D.pipes.some(x => x[0] === p && x[5] !== 'ok');
+      s += `<rect x="440" y="${y - 10}" width="114" height="20" rx="6" fill="#fff" stroke="${bad ? C.red : C.line}"/><text x="448" y="${y + 4}" font-size="10" fill="${C.navy}">${PL[p] || p}</text>`; });
+    return s + '</svg><p class="note">Red outline: at least one pipeline to that platform was failing or throttled at year end.</p>';
+  }
+
+  /* ---------------- sections ---------------- */
+  const sec = (t, body, cls = '') => `<section class="${cls}"><h2>${t}</h2>${body}</section>`;
+
+  function header(D, F, A, o) {
+    const who = o.name ? esc(o.name.split(' ')[0]) : '';
+    return `<header class="hd"><div class="brand"><span class="logo">MADCONNECT</span><span>Signal Desk · personal report</span></div>
+      <h1>${who ? `${who}, you` : 'You'} played as <em>${A.n}</em></h1><p class="lead">${A.d}</p>
+      <div class="kpis"><div><b>${pct(D.up)}</b><span>revenue against doing nothing</span></div><div><b>${usd(D.gain)}</b><span>extra revenue over the year</span></div><div><b>${grade(D.sc.cmo)} · ${grade(D.sc.cfo)} · ${grade(D.sc.dpo)}</b><span>board grades: growth, proof, privacy</span></div><div><b>${F.ahead ? 'Ahead' : 'Behind'}</b><span>of your rival, Nordby Living (${pct(D.rival)})</span></div></div></header>`;
+  }
+
+  function verdict(D, F, R) {
+    const s = DIM[R.strong[0][0]].n.toLowerCase(), w = DIM[R.weak[0][0]].n.toLowerCase();
+    const path = F.allMC ? 'built everything on MadConnect' : F.mainPath === 'inh' ? 'built mostly with in-house scripts' : F.mainPath === 'cop' ? 'relied mostly on a copy-out platform' : F.mixed ? 'mixed several ways of building' : 'built little';
+    return `You ${path} and finished ${pct(D.up)} against doing nothing, ${F.ahead ? 'ahead of' : 'behind'} your rival. Your strongest area was ${s}; the biggest gap was ${w}.`;
+  }
+
+  function swBlock(D, F, R, short) {
+    const li = ([k], good) => `<li><b>${DIM[k].n}</b>${short ? '' : ` <span class="sc">${D.dims[k]}/100</span>`}<br>${good ? DIM[k].good(D, F) : DIM[k].bad(D, F)}${!good && !short ? `<br><span class="fix">What to do: ${fixOf(k, D, F)}</span>` : ''}</li>`;
+    return `<div class="sw"><div><h3 class="ok">Strengths</h3><ul>${R.strong.slice(0, short ? 2 : 3).map(x => li(x, true)).join('')}</ul></div><div><h3 class="bad">Gaps to close</h3><ul>${R.weak.slice(0, short ? 2 : 3).map(x => li(x, false)).join('')}</ul></div></div>`;
+  }
+
+  function recBlock(recs) {
+    return `<ol class="recs">${recs.map(r => `<li><b>${r.t}.</b> ${r.d}${r.link ? ` <a href="${r.link.u}" target="_blank" rel="noopener">${r.link.l} →</a>` : ''}</li>`).join('')}</ol>`;
+  }
+
+  function cta(D, F, R, L, role) {
+    const weakK = R.weak[0][0];
+    const svc = { measure: 'Data Readiness', privacy: 'Data & AI Governance', focus: 'Data Readiness', ops: 'Technology Enablement', speed: 'Technology Enablement', scale: 'Technology Enablement', growth: 'Data Readiness' }[weakK];
+    const head = role === 'agency' ? 'Bring this to your clients' : role === 'exec' ? 'Talk it through with MadConnect' : 'Take the next step';
+    const body = role === 'tech'
+      ? `MadConnect's Intelligent Connectivity Layer runs in your own cloud, next to your warehouse, with maintained connectors to the major ad platforms. The beta is free until 31 January 2027. For the data work no connector does, MadConnect's ${svc} service delivers it as fixed milestones.`
+      : role === 'agency'
+        ? `If your clients face the same choices, MadConnect can run one connectivity layer across them, in each client's own cloud, and its Professional Services team can take on the data readiness work your teams would otherwise rebuild client by client.`
+        : `MadConnect's Intelligent Connectivity Layer moves first-party data to every major ad platform from your own cloud, and its Professional Services team delivers ${svc.toLowerCase()} work as fixed milestones rather than open-ended consulting. A 30-minute call maps your own setup against this report.`;
+    return `<section class="cta"><h2>${head}</h2><p>${body}</p><div class="btns"><a class="b1" href="${L.demo}" target="_blank" rel="noopener">Book a 30-minute review</a><a class="b2" href="${role === 'tech' ? L.free : L.ps}" target="_blank" rel="noopener">${role === 'tech' ? 'Start free on MadConnect' : 'See Professional Services'}</a></div></section>`;
+  }
+
+  function disclaimer() {
+    return `<p class="disc">Signal Desk is a simulation. Halden Home, Nordby Living and every figure in it are fictional and illustrative: they show how decisions interact, not what your own business would earn. Engineering hours are valued at an assumed $100 an hour. The report reflects one game; play again to test a different approach.</p>`;
+  }
+
+  function pipeTable(D) {
+    if (!D.pipes.length) return '<p>No pipelines were built.</p>';
+    const st = { ok: '<span class="t ok">Running</span>', failing: '<span class="t bad">Failing</span>', silent: '<span class="t bad">Failing silently</span>', throttled: '<span class="t warn">Throttled</span>' };
+    return `<table class="tb"><thead><tr><th>Platform</th><th>Data</th><th>Built with</th><th>Refresh</th><th>Load</th><th>Since</th><th>Status</th></tr></thead><tbody>${D.pipes.map(p => `<tr><td>${PL[p[0]]}</td><td>${TY[p[1]]}${p[7] ? ` +${p[7]}` : ''}</td><td>${PA[p[2]]}</td><td>${SCH[p[3]]}</td><td>${p[4] === 'inc' ? 'Incremental' : 'Full reload'}</td><td>${MON[p[6] - 1].slice(0, 3)}</td><td>${st[p[5]]}</td></tr>`).join('')}</tbody></table>`;
+  }
+
+  function checklist(D) {
+    const it = [
+      [D.thr === 0, 'Customer-data pipelines send only changed rows (incremental loads).'],
+      [D.alerts === 'all', 'Every pipeline alerts on failed rows, not only failed runs.'],
+      [D.silent === 0, 'No pipeline failed silently while reporting Success.'],
+      [D.plats.sup >= D.plats.act, 'Suppression runs wherever audiences run.'],
+      [D.cov >= .8, 'Reporting covers at least 80% of media spend.'],
+      [D.data.includes('consent'), 'A consent record exists per customer before activation.'],
+      [D.data.includes('match'), 'Emails and phone numbers are normalised and hashed for matching.'],
+      [!D.cop && D.csv !== 'email', 'No copy of the customer table sits outside your own cloud.'],
+      [D.pipes.some(p => p[3] === 'h'), 'Hourly refresh is reserved for suppression and peak-season audiences.'],
+    ];
+    return `<ul class="chk">${it.map(([ok, t]) => `<li class="${ok ? 'y' : 'n'}">${t}</li>`).join('')}</ul>`;
+  }
+
+  function incidents(D) {
+    const s = (D.setbacks || []).filter(x => x[3]);
+    if (!s.length) return '<p>No major setbacks with the board this year.</p>';
+    const who = { cmo: 'CMO', cfo: 'CFO', dpo: 'DPO' };
+    return `<table class="tb"><thead><tr><th>Month</th><th>Board member</th><th>Impact</th><th>What happened</th></tr></thead><tbody>${s.map(x => `<tr><td>${MON[x[0] - 1].slice(0, 3)}</td><td>${who[x[1]] || x[1]}</td><td>${String(x[2]).replace('-', '−')} pts</td><td>${esc(x[3])}</td></tr>`).join('')}</tbody></table>`;
+  }
+
+  function mobSection(D, F, M, detail) {
+    return `<p>${M.verdict}</p>${detail ? mobBars(M) : ''}<div class="two"><div><h3>Where infrastructure pays off</h3><ul>${M.infra.map(x => `<li>${x}</li>`).join('')}</ul></div><div><h3>Where in-house is efficient</h3><ul>${M.inhouse.map(x => `<li>${x}</li>`).join('')}</ul></div></div>`;
+  }
+
+  function replayLine(D) {
+    if (!D.replay) return '';
+    return D.replay.as === 'icl'
+      ? `<p class="call">We replayed your exact decisions with every pipeline on MadConnect: revenue would have ended ${Math.abs(D.replay.up - D.up) < .002 ? `about the same (${pct(D.replay.up)})` : `${pct(D.replay.up)} instead of ${pct(D.up)}`}, with ${D.replay.hrs} engineering hours on plumbing instead of ${D.replay.mine}.</p>`
+      : `<p class="call">We replayed your exact decisions with in-house scripts instead of MadConnect: revenue would have ended ${pct(D.replay.up)} instead of ${pct(D.up)}.</p>`;
+  }
+
+  /* ---------------- the report ---------------- */
+  function renderReport(D, o) {
+    o = o || {};
+    const role = ['exec', 'marketing', 'tech', 'agency'].includes(o.role) ? o.role : 'marketing';
+    const F = facts(D), A = archetype(D, F), R = rank(D), M = makeOrBuy(D, F), L = links(role);
+    const intro = { exec: 'Executive summary', marketing: 'Marketing and media report', tech: 'Technical report', agency: 'Agency report' }[role];
+    let h = `<article class="rpt rpt-${role}">${header(D, F, A, o)}<p class="kind">${intro}${o.company ? ` · prepared for ${esc(o.company)}` : ''}</p>`;
+    h += sec('The verdict', `<p>${verdict(D, F, R)}</p>${replayLine(D)}`);
+    if (role === 'exec') {
+      h += sec('Your year against the rival', lineChart(D, 560, 170));
+      h += sec('How you lead data, in brief', swBlock(D, F, R, true));
+      h += sec('Make or buy, in one paragraph', `<p>${M.verdict}</p><p>Infrastructure earns its keep where you have many destinations, personal data and frequent change; keep in-house engineering for the data work that is unique to your business.</p>`);
+      h += sec('Three decisions for next year', recBlock(recommendations(D, F, R, L, 3)));
+    } else {
+      h += sec('Your year, month by month', `<p>Monthly revenue against the do-nothing path, compared with your rival.</p>${lineChart(D)}`);
+      h += sec('Your profile', `<div class="two"><div>${radar(D)}</div><div><p>Seven dimensions, scored from your decisions. The dashed outline is the median of the strongest simulated players.</p>${boardBars(D)}</div></div>`);
+      h += sec('Strengths and gaps', swBlock(D, F, R, false));
+      if (role !== 'tech') h += sec('Budget and measurement', `<p>Reporting covered <b>${Math.round(D.cov * 100)}%</b> of media spend at year end. You increased budget on a platform ${num(D.moves, 'time')}${D.moves ? `, ${D.blind ? `<b>${D.blind}</b> of them on its own self-reported return` : 'always on measured returns'}` : ''}. Platforms overstate their own return by 15 to 70%, so budget decisions made before reporting lands in your warehouse are decisions made on the platform's numbers.</p>`);
+      h += sec('How your team spent its time', `${donut(D, F)}<p>${Math.round(F.plumb * 100)}% of hours went on pipeline plumbing and ${Math.round(F.value * 100)}% on data projects and growth work${F.spareShare > .1 ? `; ${Math.round(F.spareShare * 100)}% of capacity went unused` : ''}.</p>`);
+      h += sec('Make or buy: where infrastructure pays, where in-house is enough', mobSection(D, F, M, role !== 'marketing' || true));
+      if (role === 'tech') {
+        h += sec('Your final stack', stack(D));
+        h += sec('Pipeline inventory at year end', pipeTable(D));
+        h += sec('Board setbacks and their causes', incidents(D));
+        h += sec('Engineering checklist', checklist(D));
+      }
+      if (role === 'agency') h += sec('What this means for your clients', `<ul><li><b>Scripts multiply with every client.</b> Each client's platforms need their own builds and upkeep. In your game that was ${D.plumbH} hours of plumbing for one advertiser.</li><li><b>Measurement is your credibility.</b> Clients judge you on returns their CFO accepts. Reporting that lands in the client's own warehouse settles that argument.</li><li><b>Privacy travels with the data.</b> Customer files moving between client and agency are the riskiest step in the chain. Running activation in the client's own cloud removes it.</li></ul>`);
+      h += sec('Recommendations', recBlock(recommendations(D, F, R, L, role === 'tech' ? 5 : 4)));
+    }
+    h += cta(D, F, R, L, role) + disclaimer() + '</article>';
+    return h;
+  }
+
+  const REPORT_CSS = `.rpt{--n:#023047;--m:#5b7280;--l:#d3e8f2;--a:#ffb703;--o:#fb8500;max-width:760px;margin:0 auto;color:var(--n);font:15px/1.55 Inter,system-ui,sans-serif;background:#fff}
+.rpt h1{font-size:28px;line-height:1.2;margin:10px 0 6px}.rpt h1 em{font-style:normal;color:var(--o)}.rpt h2{font-size:19px;margin:0 0 8px}.rpt h3{font-size:15px;margin:0 0 6px}
+.rpt section{padding:18px 0;border-top:1px solid var(--l)}.rpt .hd{background:var(--n);color:#fff;border-radius:16px;padding:22px 24px}.rpt .hd .lead{color:#c9dbe6;margin:0 0 14px}
+.rpt .brand{display:flex;gap:12px;align-items:center;font-size:12px;color:#8ecae6}.rpt .logo{font-weight:800;letter-spacing:.08em;color:var(--a)}
+.rpt .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.rpt .kpis div{background:rgba(255,255,255,.08);border-radius:10px;padding:10px}.rpt .kpis b{display:block;font-size:20px;color:var(--a)}.rpt .kpis span{font-size:12px;color:#c9dbe6}
+.rpt .kind{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--m);margin:14px 0 0}.rpt .ch{width:100%;height:auto;display:block}.rpt .rad{max-width:330px;margin:auto}
+.rpt .lg{display:flex;gap:16px;font-size:12px;color:var(--m);margin-top:4px}.rpt .lg i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}.rpt .lg i.dash{background:repeating-linear-gradient(90deg,#9aaeb9 0 5px,transparent 5px 8px)}
+.rpt .two,.rpt .sw{display:grid;grid-template-columns:1fr 1fr;gap:18px}.rpt ul,.rpt ol{padding-left:18px;margin:6px 0}.rpt li{margin:0 0 8px}
+.rpt .sw h3.ok{color:#16855a}.rpt .sw h3.bad{color:#d62839}.rpt .sc{font-size:12px;color:var(--m)}.rpt .fix{font-size:13px;color:var(--m)}
+.rpt .board{display:grid;gap:8px;margin-top:10px}.rpt .bb{display:grid;grid-template-columns:120px 1fr 70px;gap:8px;align-items:center;font-size:13px}.rpt .bb small{display:block;color:var(--m);font-size:11px}.rpt .bt{height:10px;background:#eef3f6;border-radius:5px;overflow:hidden}.rpt .bt i{display:block;height:100%}
+.rpt .dn{display:grid;grid-template-columns:190px 1fr;gap:16px;align-items:center}.rpt .dl{list-style:none;padding:0;font-size:13px}.rpt .dl li{display:flex;align-items:center;gap:8px;margin:0 0 4px}.rpt .dl i{width:10px;height:10px;border-radius:3px}.rpt .dl b{margin-left:auto}
+.rpt .note,.rpt .disc{font-size:12px;color:var(--m)}.rpt .disc{border-top:1px solid var(--l);padding-top:12px;margin-top:8px}.rpt .call{background:#fff7e6;border-left:4px solid var(--a);padding:10px 12px;border-radius:6px}
+.rpt .recs li{margin-bottom:10px}.rpt a{color:#167089;font-weight:600}.rpt .tb{width:100%;border-collapse:collapse;font-size:12.5px}.rpt .tb th,.rpt .tb td{text-align:left;padding:6px;border-bottom:1px solid var(--l)}.rpt .t{font-size:11px;padding:1px 7px;border-radius:9px}.rpt .t.ok{background:#e6f5ee;color:#16855a}.rpt .t.bad{background:#fdeef0;color:#d62839}.rpt .t.warn{background:#fff4dc;color:#9a6b00}
+.rpt .chk{list-style:none;padding:0}.rpt .chk li{padding-left:24px;position:relative}.rpt .chk li:before{position:absolute;left:0;font-weight:700}.rpt .chk li.y:before{content:"✓";color:#16855a}.rpt .chk li.n:before{content:"✗";color:#d62839}
+.rpt .cta{background:#eef6fa;border-radius:14px;padding:18px 20px;border:0;margin-top:10px}.rpt .btns{display:flex;gap:10px;flex-wrap:wrap}.rpt .btns a{padding:10px 16px;border-radius:10px;text-decoration:none}.rpt .b1{background:var(--a);color:var(--n)}.rpt .b2{background:#fff;border:1px solid var(--l)}
+@media(max-width:640px){.rpt .kpis{grid-template-columns:1fr 1fr}.rpt .two,.rpt .sw,.rpt .dn{grid-template-columns:1fr}.rpt .tb{font-size:11px}}
+@media print{.rpt .hd{-webkit-print-color-adjust:exact;print-color-adjust:exact}.rpt section{break-inside:avoid}}`;
+
+  root.SDReport = { renderReport, REPORT_CSS, BENCH, facts, archetype, rank, DIM };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+(async function () {
+  const out = document.getElementById('out'), tabs = document.getElementById('tabs');
+  const fail = m => { out.innerHTML = `<div class="err"><h2>We could not open this report</h2><p>${m}</p><p><a class="b p" href="./">Play Signal Desk</a></p></div>`; tabs.innerHTML = ''; };
+  const st = document.createElement('style'); st.textContent = SDReport.REPORT_CSS; document.head.appendChild(st);
+  const h = location.hash.slice(1); if (!h) return fail('The link is incomplete. Open it straight from your email.');
+  let D;
+  try {
+    const b64 = h.slice(1).replace(/-/g, '+').replace(/_/g, '/'), bin = atob(b64 + '==='.slice((b64.length + 3) % 4));
+    let bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+    if (h[0] === 'z') bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    D = JSON.parse(new TextDecoder().decode(bytes));
+  } catch (e) { return fail('The link looks damaged, or this browser is too old to read it. Try opening it in a current Chrome, Edge, Safari or Firefox.'); }
+  const q = new URLSearchParams(location.search);
+  let role = ['exec', 'marketing', 'tech', 'agency'].includes(q.get('view')) ? q.get('view') : 'exec';
+  const T = [['exec', 'Executive'], ['marketing', 'Marketing'], ['tech', 'Technical'], ['agency', 'Agency']];
+  function draw() {
+    tabs.innerHTML = T.map(([k, n]) => `<button role="tab" aria-selected="${k === role}" class="${k === role ? 'on' : ''}" data-r="${k}">${n}</button>`).join('');
+    try { out.innerHTML = `<div class="page">${SDReport.renderReport(D, { role })}</div>`; } catch (e) { fail('Something in this report could not be drawn.'); }
+  }
+  tabs.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b) { role = b.dataset.r; draw(); window.scrollTo(0, 0); } });
+  draw();
+})();
+</script>
+</body>
+</html>
