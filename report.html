@@ -34,7 +34,7 @@ button.on{background:#023047;color:#fff;border-color:#023047}.p{background:#ffb7
   const DATA_N = { match: 'Email and phone matching', consent: 'Consent table', marker: 'Change-tracking column', value: 'Order values', store: 'Store sales', ltv: 'Customer lifetime value' };
   const C = { navy: '#023047', blue: '#219ebc', ice: '#8ecae6', amber: '#ffb703', orange: '#fb8500', grey: '#9aaeb9', line: '#d3e8f2', green: '#16855a', red: '#d62839', mute: '#5b7280' };
   // Median profile of the strongest 10% of simulated games (tools/report_sim.js, 560 games).
-  const BENCH = { speed: 100, scale: 100, measure: 70, privacy: 97, ops: 85, focus: 92, growth: 85 };
+  const BENCH = { speed: 100, scale: 100, measure: 70, privacy: 100, ops: 83, focus: 96, growth: 100 };
 
   const pct = (x, d = 1) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(d)}%`;
   const usd = x => { const a = Math.abs(x), s = x < 0 ? '−' : ''; return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(1)}M` : a >= 1e3 ? `${s}$${Math.round(a / 1e3)}K` : `${s}$${Math.round(a)}`; };
